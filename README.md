@@ -21,9 +21,12 @@
 
 ## Features
 
-- **Your own places for money.** Create places such as Everyday, Savings or a new PC, each with or without a goal. Nothing is predefined.
+- **Your own places for money.** Create places such as Everyday, Savings or a new PC, each with its own icon, with or without a goal. Nothing is predefined.
 - **Can I buy it?** Type a price and get a clear yes or no, without your balance being shown.
 - **Covered amounts.** Amounts stay hidden until you press and hold the screen. You can turn this off in Settings.
+- **Fingerprint lock.** Off by default. Opens with your phone's fingerprint or PIN, and locks again after a minute away.
+- **Repeating money.** Salary, rent and subscriptions come up every month. Pocket asks first, so nothing is added without your yes.
+- **History.** Everything in, out and moved in one list, with totals for each month.
 - **Places that don't count.** Leave a place out of your total and out of "Can I buy it?".
 - **The dial.** Turn, flick or tap to pick a place, then enter money in or money spent.
 - **Monthly view.** Compare your spending with the month before, see where it went and browse every entry.
@@ -35,6 +38,8 @@
 Records are stored only on the device, and Android cloud backup is turned off. Pocket has no account, analytics or ads.
 
 A build with Expo updates configured contacts Expo to look for new app versions. That check never includes your records. This repository has no update address, so updates are off until you add your own.
+
+The fingerprint lock covers the screen. It does not encrypt the records.
 
 Saved copies are **not encrypted**, so keep them somewhere private.
 
