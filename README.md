@@ -15,8 +15,8 @@
   <img src="docs/screenshots/home.png" width="19%" alt="Home screen with covered amounts">
   <img src="docs/screenshots/buy.png" width="19%" alt="A yes to the question Can I buy it?">
   <img src="docs/screenshots/dial.png" width="19%" alt="The dial for choosing a place">
-  <img src="docs/screenshots/month.png" width="19%" alt="Monthly spending chart">
-  <img src="docs/screenshots/dark.png" width="19%" alt="Home screen in the dark theme">
+  <img src="docs/screenshots/lock.png" width="19%" alt="The lock screen with an Unlock button">
+  <img src="docs/screenshots/history.png" width="19%" alt="History of sample entries in the dark theme">
 </p>
 
 ## Features
