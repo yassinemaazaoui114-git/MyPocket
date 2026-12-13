@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
-import { addMonths, daysIn, monthOf, today } from './dates';
+import { addMonths, dayIn, daysIn, monthOf, today } from './dates';
 import { guessCurrency, type Milli } from './money';
 
 export type Kind = 'expense' | 'income';
@@ -10,6 +10,11 @@ export type Tx = { id: string; kind: Kind; amount: Milli; category: string; note
  *  `apart` leaves it out of the full balance and "Can I buy it?". Missing on older records, which means counted. */
 export type Place = { id: string; name: string; icon: string; hue: number; goal: Milli; start: Milli; apart?: boolean };
 export type Move = { id: string; from: string; to: string; amount: Milli; day: string; at: number };
+/** Money that comes or goes every month on day `dom`. `next` is the first day that has not come up yet:
+ *  it moves on the moment it does, so no month can come up twice. */
+export type Repeat = { id: string; kind: Kind; amount: Milli; note: string; place: string; dom: number; next: string };
+/** A month that came up and waits for the owner's yes or no. Its id names the repeat and the day, and becomes the entry's id. */
+export type Due = { id: string; kind: Kind; amount: Milli; note: string; place: string; day: string };
 type OldGoal = { id: string; name: string; target: Milli; saved: Milli };
 export type ThemeMode = 'system' | 'light' | 'dark';
 
@@ -22,11 +27,15 @@ export type State = {
   haptics: boolean;
   /** Amounts stay covered until the screen is held. */
   hidden: boolean;
+  /** Asks for the phone's fingerprint or PIN before showing anything. Belongs to this phone, not to a copy. */
+  lock: boolean;
   /** Day of the last copy the owner kept, '' when there is none. */
   copied: string;
   txs: Tx[];
   places: Place[];
   moves: Move[];
+  repeats: Repeat[];
+  waiting: Due[];
   /** From before places existed. Read once by `toPlaces`, then left as they were. */
   opening: Milli;
   budgets: Record<string, Milli>;
@@ -40,7 +49,7 @@ const BEFORE = `${KEY}.before-places`;
 const REPLACED = `${KEY}.before-copy`;
 
 export const blank = (): State => ({
-  version: 1, onboarded: false, sample: false, currency: guessCurrency(), theme: 'system', haptics: true, hidden: true, copied: '', txs: [], places: [], moves: [], opening: 0, budgets: {}, goals: [],
+  version: 1, onboarded: false, sample: false, currency: guessCurrency(), theme: 'system', haptics: true, hidden: true, lock: false, copied: '', txs: [], places: [], moves: [], repeats: [], waiting: [], opening: 0, budgets: {}, goals: [],
 });
 
 let count = 0;
@@ -105,16 +114,20 @@ function readReplaced(json: string | null): State | null {
   }
 }
 
-/** The money side of the state. Theme, vibration and covering belong to the phone, not to the copy. */
-const records = ({ sample, currency, txs, places, moves, opening, budgets, goals }: State) => ({ sample, currency, txs, places, moves, opening, budgets, goals });
+/** The money side of the state. Theme, vibration, covering and the lock belong to the phone, not to the copy. */
+const records = ({ sample, currency, txs, places, moves, repeats, waiting, opening, budgets, goals }: State) => ({ sample, currency, txs, places, moves, repeats, waiting, opening, budgets, goals });
 
 /** Puts a checked copy in place. What was here is stored first; if that fails, nothing changes and this throws. */
 export async function bringBack(copy: State, day: string) {
-  if (!state.onboarded) return set({ ...copy, onboarded: true, copied: day });
+  if (!state.onboarded) {
+    set({ ...copy, onboarded: true, lock: state.lock, copied: day });
+    return catchUp();
+  }
   const old = state;
   await AsyncStorage.setItem(REPLACED, JSON.stringify(old));
   replaced = old;
   set(records(copy));
+  catchUp();
 }
 
 /** Returns to the records from before the last copy was brought back. */
@@ -123,6 +136,7 @@ export function undoBringBack() {
   const old = replaced;
   replaced = null;
   set(records(old));
+  catchUp();
   // The safety copy goes only after the records are written.
   writing = writing.then(() => AsyncStorage.removeItem(REPLACED)).catch(() => {});
 }
@@ -147,6 +161,7 @@ export async function load() {
     if (json) await AsyncStorage.setItem(`${KEY}.unreadable`, json).catch(() => {});
     notify("Your saved data couldn't be read.");
   }
+  catchUp();
   emit();
 }
 
@@ -160,7 +175,7 @@ export const useNotice = () => useSyncExternalStore(subscribe, () => notice, () 
 
 // ─── Changes ────────────────────────────────────────────────────────────────
 
-export const setSettings = (patch: Partial<Pick<State, 'copied' | 'currency' | 'theme' | 'haptics' | 'hidden' | 'onboarded'>>) => set(patch);
+export const setSettings = (patch: Partial<Pick<State, 'copied' | 'currency' | 'theme' | 'haptics' | 'hidden' | 'lock' | 'onboarded'>>) => set(patch);
 
 export function addTx(tx: Omit<Tx, 'id' | 'at'>) {
   const full: Tx = { ...tx, id: newId(), at: Date.now() };
@@ -176,6 +191,60 @@ export function removeTx(id: string) {
   };
 }
 
+// ─── Every month ────────────────────────────────────────────────────────────
+
+/** Puts every day that came up since the last time in the waiting list, also for months when the app stayed closed. */
+export function catchUp() {
+  const now = today();
+  if (!state.repeats.some((r) => r.next <= now)) return;
+  const came: Due[] = [];
+  const repeats = state.repeats.map((r) => {
+    let next = r.next;
+    while (next <= now) {
+      came.push({ id: `${r.id}:${next}`, kind: r.kind, amount: r.amount, note: r.note, place: r.place, day: next });
+      next = dayIn(addMonths(monthOf(next), 1), r.dom);
+    }
+    return { ...r, next };
+  });
+  const fresh = came.filter((d) => !state.waiting.some((w) => w.id === d.id) && !state.txs.some((t) => t.id === d.id));
+  set({ repeats, waiting: [...state.waiting, ...fresh].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0)) });
+}
+
+/** What needs an answer. Days still ahead are left out: they can only come from a phone whose date was wrong for a while. */
+export const waitingIn = (s: State) => s.waiting.filter((d) => d.day <= today());
+
+/** Yes adds them as entries on their own day, no drops them. Returns the undo. */
+export function answer(ids: string[], yes: boolean) {
+  const asked = state.waiting.filter((d) => ids.includes(d.id));
+  const at = Date.now();
+  const added: Tx[] = yes ? asked.filter((d) => !state.txs.some((t) => t.id === d.id)).map((d, i) => ({ ...d, category: '', at: at + i })) : [];
+  set({ txs: [...added, ...state.txs], waiting: state.waiting.filter((d) => !ids.includes(d.id)) });
+  return () => set({
+    txs: state.txs.filter((t) => !added.some((a) => a.id === t.id)),
+    waiting: [...asked, ...state.waiting].sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0)),
+  });
+}
+
+/** Starts repeating. When the first day is today it is added at once, because the owner is entering it right now. */
+export function addRepeat(repeat: Omit<Repeat, 'id'>) {
+  const id = newId();
+  const { next, dom, ...entry } = repeat;
+  const first: Tx[] = next === today() ? [{ ...entry, id: `${id}:${next}`, category: '', day: next, at: Date.now() }] : [];
+  set({ txs: [...first, ...state.txs], repeats: [...state.repeats, { ...repeat, id, next: first.length ? dayIn(addMonths(monthOf(next), 1), dom) : next }] });
+  return () => set({ txs: state.txs.filter((t) => t.id !== first[0]?.id), repeats: state.repeats.filter((r) => r.id !== id) });
+}
+/** Only what comes next changes. Entries already added, and months still waiting, stay as they are. */
+export const updateRepeat = (id: string, patch: Partial<Repeat>) => set({ repeats: state.repeats.map((r) => (r.id === id ? { ...r, ...patch } : r)) });
+export function removeRepeat(id: string) {
+  const gone = state.repeats.find((r) => r.id === id);
+  set({ repeats: state.repeats.filter((r) => r.id !== id) });
+  return () => {
+    if (gone && !state.repeats.some((r) => r.id === id)) set({ repeats: [...state.repeats, gone] });
+  };
+}
+
+// ─── Places ─────────────────────────────────────────────────────────────────
+
 export type PlaceEdit = Pick<Place, 'name' | 'icon' | 'goal' | 'apart'>;
 
 export function savePlace(id: string | undefined, edit: PlaceEdit) {
@@ -188,16 +257,19 @@ export function savePlace(id: string | undefined, edit: PlaceEdit) {
 
 /** Deletes a place. Its money and entries go to `heir`; without one they are deleted too. Returns the undo. */
 export function removePlace(id: string, heir: string | null) {
-  const { places, txs, moves } = state;
+  const { places, txs, moves, repeats, waiting } = state;
   const gone = places.find((p) => p.id === id);
   const pass = (place: string) => (place === id && heir ? heir : place);
+  const passed = <T extends { place: string }>(list: T[]) => (heir ? list.map((x) => (x.place === id ? { ...x, place: heir } : x)) : list.filter((x) => x.place !== id));
   set({
     places: places.filter((p) => p.id !== id).map((p) => (p.id === heir && gone ? { ...p, start: p.start + gone.start } : p)),
-    txs: heir ? txs.map((t) => (t.place === id ? { ...t, place: heir } : t)) : txs.filter((t) => t.place !== id),
+    txs: passed(txs),
+    repeats: passed(repeats),
+    waiting: passed(waiting),
     // A move between the two places now stays inside one, so it disappears.
     moves: moves.map((m) => ({ ...m, from: pass(m.from), to: pass(m.to) })).filter((m) => m.from !== m.to && m.from !== id && m.to !== id),
   });
-  return () => set({ places, txs, moves });
+  return () => set({ places, txs, moves, repeats, waiting });
 }
 
 export function addMove(from: string, to: string, amount: Milli) {
@@ -214,7 +286,7 @@ function dropCopies() {
 /** Clears the money records. Currency and other preferences stay. */
 export function clearRecords() {
   dropCopies();
-  set({ sample: false, txs: [], places: [], moves: [], opening: 0, budgets: {}, goals: [] });
+  set({ sample: false, txs: [], places: [], moves: [], repeats: [], waiting: [], opening: 0, budgets: {}, goals: [] });
 }
 /** Back to the welcome screen with nothing stored. */
 export function eraseAll() {
@@ -293,6 +365,6 @@ export function loadSample(currency: string) {
     }
   }
   set({
-    onboarded: true, sample: true, currency, txs: txs.reverse(), moves: moves.reverse(), places: [everyday, savings, pc], opening: 0, budgets: {}, goals: [],
+    onboarded: true, sample: true, currency, txs: txs.reverse(), moves: moves.reverse(), places: [everyday, savings, pc], repeats: [], waiting: [], opening: 0, budgets: {}, goals: [],
   });
 }

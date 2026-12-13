@@ -31,6 +31,17 @@ export function daysIn(month: string) {
   return new Date(y, m, 0).getDate();
 }
 
+/** A day of the month, or that month's last day when it is shorter. */
+export const dayIn = (month: string, dom: number) => `${month}-${pad(Math.min(dom, daysIn(month)))}`;
+/** The first time that day of the month comes, `from` included. */
+export function nextOn(dom: number, from: string) {
+  const here = dayIn(monthOf(from), dom);
+  return here >= from ? here : dayIn(addMonths(monthOf(from), 1), dom);
+}
+/** 1st, 2nd, 3rd, 11th. */
+export const nth = (n: number) => `${n}${n > 10 && n < 14 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`;
+export const dayAndMonth = (day: string) => `${dayNumber(day)} ${monthName(monthOf(day))}`;
+
 export const monthName = (month: string) => MONTHS[Number(month.slice(5)) - 1];
 export const monthShort = (month: string) => monthName(month).slice(0, 3);
 export function monthLabel(month: string) {

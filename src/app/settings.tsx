@@ -6,6 +6,7 @@ import Animated, { FadeIn, interpolateColor, useAnimatedStyle, useDerivedValue, 
 import { currencyOf } from '@/lib/money';
 import { clearOutbox } from '@/lib/copy-file';
 import { dayLabel } from '@/lib/dates';
+import { flipLock } from '@/lib/lock';
 import { eraseAll, setSettings, useStore } from '@/lib/store';
 import { CORNER, useTheme } from '@/lib/theme';
 import { useBringBack, useSaveCopy, useUndoBringBack } from '@/ui/copies';
@@ -13,11 +14,13 @@ import { Button, buzz, SNAP, Tap, Txt } from '@/ui/kit';
 import { useVersion } from '@/ui/new-version';
 import { Page } from '@/ui/screen';
 import { Segmented } from '@/ui/segmented';
+import { Sheet } from '@/ui/sheet';
 
 export default function Settings() {
   const c = useTheme();
   const s = useStore();
   const [asking, setAsking] = useState(false);
+  const [noLock, setNoLock] = useState(false);
   const save = useSaveCopy();
   const bring = useBringBack();
   const undo = useUndoBringBack();
@@ -34,6 +37,7 @@ export default function Settings() {
       <Segmented label="Theme" value={s.theme} onChange={(theme) => setSettings({ theme })} ink={c.ink} fill={c.onInk} track={c.surface} options={[{ id: 'system', label: 'Auto' }, { id: 'light', label: 'Light' }, { id: 'dark', label: 'Dark' }]} />
       <View style={[styles.card, { backgroundColor: c.surface }]}>
         <SwitchRow label="Hide amounts" on={s.hidden} onChange={(hidden) => setSettings({ hidden })} />
+        <SwitchRow label="Fingerprint lock" on={s.lock} onChange={() => void flipLock().then((end) => setNoLock(end === 'none'))} />
         <SwitchRow label="Vibrate" on={s.haptics} onChange={(haptics) => setSettings({ haptics })} />
         <LinkRow label="Currency" value={`${currency.code} ${currency.symbol}`} onPress={() => router.push('/currency')} />
       </View>
@@ -65,6 +69,12 @@ export default function Settings() {
         >
           <Txt weight={700} color={c.over} align="center">Erase everything</Txt>
         </Tap>
+      )}
+      {noLock && (
+        <Sheet title="Your phone has no lock yet" onClose={() => setNoLock(false)}>
+          <Txt color={c.muted}>Add a fingerprint or PIN in your phone’s settings first.</Txt>
+          <Button label="OK" onPress={() => setNoLock(false)} />
+        </Sheet>
       )}
       {save.sheet}
       {bring.sheet}

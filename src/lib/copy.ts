@@ -1,6 +1,6 @@
 // A copy of all records as one file: making its text, and checking a file before it may replace anything.
 import { today } from './dates';
-import { blank, type Move, type Place, type State, type Tx } from './store';
+import { blank, type Due, type Move, type Place, type Repeat, type State, type Tx } from './store';
 
 const FORMAT = 1;
 export type Copy = { day: string; state: State };
@@ -23,17 +23,20 @@ const isTime = (v: unknown) => Number.isFinite(v);
 
 /** True when every entry is complete and belongs to a place that exists. */
 function sound(s: Loose): s is State {
-  const { places, txs, moves, goals, budgets } = s;
-  if (!Array.isArray(places) || !Array.isArray(txs) || !Array.isArray(moves) || !Array.isArray(goals) || !isObject(budgets)) return false;
+  const { places, txs, moves, repeats, waiting, goals, budgets } = s;
+  if (!Array.isArray(places) || !Array.isArray(txs) || !Array.isArray(moves) || !Array.isArray(repeats) || !Array.isArray(waiting) || !Array.isArray(goals) || !isObject(budgets)) return false;
   if (!isText(s.currency) || !isWhole(s.opening)) return false;
-  if (![...places, ...txs, ...moves].every((x) => isObject(x) && isText(x.id))) return false;
+  if (![...places, ...txs, ...moves, ...repeats, ...waiting].every((x) => isObject(x) && isText(x.id))) return false;
   const ids = new Set((places as Place[]).map((p) => p.id));
   const once = (list: { id: string }[]) => new Set(list.map((x) => x.id)).size === list.length;
   return (
-    once(places) && once(txs) && once(moves) &&
+    once(places) && once(txs) && once(moves) && once(repeats) && once(waiting) &&
     (places as Place[]).every((p) => isText(p.name) && isText(p.icon) && isSum(p.hue) && isSum(p.goal) && isWhole(p.start) && (p.apart === undefined || typeof p.apart === 'boolean')) &&
     (txs as Tx[]).every((t) => (t.kind === 'expense' || t.kind === 'income') && isSum(t.amount) && isText(t.note) && isText(t.category) && isDay(t.day) && isTime(t.at) && ids.has(t.place)) &&
-    (moves as Move[]).every((m) => isSum(m.amount) && isDay(m.day) && isTime(m.at) && ids.has(m.from) && ids.has(m.to))
+    (moves as Move[]).every((m) => isSum(m.amount) && isDay(m.day) && isTime(m.at) && ids.has(m.from) && ids.has(m.to)) &&
+    [...(repeats as Repeat[]), ...(waiting as Due[])].every((r) => (r.kind === 'expense' || r.kind === 'income') && isSum(r.amount) && isText(r.note) && ids.has(r.place)) &&
+    (repeats as Repeat[]).every((r) => isWhole(r.dom) && r.dom >= 1 && r.dom <= 31 && isDay(r.next)) &&
+    (waiting as Due[]).every((d) => isDay(d.day))
   );
 }
 

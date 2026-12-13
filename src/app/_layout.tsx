@@ -4,10 +4,12 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 import { useEffect, useState } from 'react';
-import { Appearance, Platform } from 'react-native';
+import { Appearance, AppState, Platform, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { load, useStore } from '@/lib/store';
+import { lockAtStart, useLook, watchLeaving } from '@/lib/lock';
+import { catchUp, load, useStore } from '@/lib/store';
 import { useTheme } from '@/lib/theme';
+import { Lock } from '@/ui/lock';
 import { Opening } from '@/ui/opening';
 import { UndoBar } from '@/ui/undo-bar';
 import { useTellNewVersion } from '@/ui/new-version';
@@ -24,11 +26,26 @@ export default function Layout() {
   const [loaded, setLoaded] = useState(false);
   const [opening, setOpening] = useState(true);
   const ready = loaded && (fonts || !!fontError);
-  useTellNewVersion(ready && !opening);
+  const look = useLook();
+  // Locked from the start: nothing behind the lock exists yet.
+  const outside = opening && look === 'locked';
+  useTellNewVersion(ready && !opening && look === 'open');
 
   useEffect(() => {
-    load().finally(() => setLoaded(true));
+    load().finally(() => {
+      lockAtStart();
+      setLoaded(true);
+    });
   }, []);
+  useEffect(watchLeaving, []);
+  // The app can stay in the background for days, so look again each time it comes back.
+  useEffect(() => {
+    if (!loaded) return;
+    const sub = AppState.addEventListener('change', (now) => {
+      if (now === 'active') catchUp();
+    });
+    return () => sub.remove();
+  }, [loaded]);
   // Keyboards and other system parts follow the choice made in Settings.
   useEffect(() => {
     if (loaded && Platform.OS !== 'web') Appearance.setColorScheme(theme === 'system' ? 'auto' : theme);
@@ -41,24 +58,31 @@ export default function Layout() {
   return (
     // The still start-up image leaves once the moving one is laid out in the same place.
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: c.bg }} onLayout={() => SplashScreen.hideAsync()}>
-      <StatusBar style={opening || c.dark ? 'light' : 'dark'} />
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg } }}>
-        <Stack.Protected guard={!onboarded}>
-          <Stack.Screen name="welcome" options={{ animation: 'fade' }} />
-        </Stack.Protected>
-        <Stack.Protected guard={onboarded}>
-          <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
-          <Stack.Screen name="settings" />
-          <Stack.Screen name="buy" options={OPENS} />
-          <Stack.Screen name="add" options={OPENS} />
-          <Stack.Screen name="place" options={OPENS} />
-          <Stack.Screen name="place-edit" options={OPENS} />
-          <Stack.Screen name="move" options={OPENS} />
-        </Stack.Protected>
-        <Stack.Screen name="currency" />
-      </Stack>
-      <UndoBar />
-      {opening && <Opening onDone={() => setOpening(false)} />}
+      <StatusBar style={opening || look !== 'open' || c.dark ? 'light' : 'dark'} />
+      {!outside && (
+        <View style={{ flex: 1 }} aria-hidden={look !== 'open'} importantForAccessibility={look === 'open' ? 'auto' : 'no-hide-descendants'}>
+          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: c.bg } }}>
+            <Stack.Protected guard={!onboarded}>
+              <Stack.Screen name="welcome" options={{ animation: 'fade' }} />
+            </Stack.Protected>
+            <Stack.Protected guard={onboarded}>
+              <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
+              <Stack.Screen name="settings" />
+              <Stack.Screen name="buy" options={OPENS} />
+              <Stack.Screen name="add" options={OPENS} />
+              <Stack.Screen name="history" options={OPENS} />
+              <Stack.Screen name="waiting" options={OPENS} />
+              <Stack.Screen name="place" options={OPENS} />
+              <Stack.Screen name="place-edit" options={OPENS} />
+              <Stack.Screen name="move" options={OPENS} />
+            </Stack.Protected>
+            <Stack.Screen name="currency" />
+          </Stack>
+          <UndoBar />
+        </View>
+      )}
+      {opening && !outside && <Opening onDone={() => setOpening(false)} />}
+      {look !== 'open' && <Lock empty={opening} />}
     </GestureHandlerRootView>
   );
 }

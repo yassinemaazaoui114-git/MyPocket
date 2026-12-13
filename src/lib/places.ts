@@ -114,4 +114,4 @@ const OLD: Record<string, string> = {
   groceries: 'Groceries', eating: 'Eating out', transport: 'Transport', fun: 'Fun', shopping: 'Shopping', home: 'Home', bills: 'Bills', health: 'Health', travel: 'Travel', other: 'Other',
   'in-salary': 'Salary', 'in-gift': 'Gift', 'in-refund': 'Refund', 'in-sold': 'Sold', 'in-other': 'Other',
 };
-export const labelOf = (tx: Tx) => tx.note || OLD[tx.category] || (tx.kind === 'income' ? 'Money in' : 'Spent');
+export const labelOf = (tx: Pick<Tx, 'kind' | 'note'> & { category?: string }) => tx.note || OLD[tx.category ?? ''] || (tx.kind === 'income' ? 'Money in' : 'Spent');

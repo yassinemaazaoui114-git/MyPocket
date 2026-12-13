@@ -1,16 +1,14 @@
 import { useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
-import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { Keyboard, ScrollView, StyleSheet, TextInput } from 'react-native';
 import { currencyOf, DECIMAL, fromMilli, toMilli, typeKey } from '@/lib/money';
 import { ICONS } from '@/lib/places';
 import { savePlace, useStore } from '@/lib/store';
 import { useTheme } from '@/lib/theme';
-import { Expand } from '@/ui/expand';
-import { Button, buzz, FONT, Tap } from '@/ui/kit';
+import { Expand, type ViewRef } from '@/ui/expand';
+import { IconDrop, IconSelect } from '@/ui/icon-drop';
+import { Button, buzz, FONT } from '@/ui/kit';
 import { Segmented } from '@/ui/segmented';
-
-/** Height of one line of icons. */
-const ROW = 54;
 
 /** A new place for money, or a change to one: a name, an icon, a goal if it has one, and whether it counts. */
 export default function PlaceEdit() {
@@ -23,8 +21,8 @@ export default function PlaceEdit() {
   const [way, setWay] = useState<'none' | 'goal'>(editing?.goal ? 'goal' : 'none');
   const [apart, setApart] = useState(editing?.apart ?? false);
   const [typed, setTyped] = useState(() => fromMilli(editing?.goal ?? 0));
-  // Opens with the current icon in view.
-  const [start] = useState(() => ({ x: 0, y: Math.max(0, Math.floor(Object.keys(ICONS).indexOf(icon) / 6) - 1) * ROW }));
+  const [drop, setDrop] = useState<'' | 'open' | 'leaving'>('');
+  const anchor = useRef<ViewRef>(null);
   const { decimals, symbol } = currencyOf(s.currency);
   const goal = way === 'goal' ? toMilli(typed) : 0;
   const ready = name.trim().length > 0 && (way === 'none' || goal > 0);
@@ -35,28 +33,23 @@ export default function PlaceEdit() {
 
   const input = [styles.input, { backgroundColor: c.surface, color: c.ink }];
   return (
-    <Expand from={from} title={editing ? `Change ${editing.name}` : 'New'} fill={c.bg} ink={c.ink}>
+    <Expand
+      from={from}
+      title={editing ? `Change ${editing.name}` : 'New'}
+      fill={c.bg}
+      ink={c.ink}
+      cover={!!drop && (() => <IconDrop icon={icon} anchor={anchor} onPick={setIcon} onLeaving={() => setDrop('leaving')} onGone={() => setDrop('')} />)}
+    >
       {(close) => (
         <>
-          <View style={styles.body}>
+          <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} style={styles.fill} contentContainerStyle={styles.body}>
             <TextInput aria-label="Name" value={name} onChangeText={setName} placeholder="Name" placeholderTextColor={c.muted} selectionColor={c.action} maxLength={24} returnKeyType="done" maxFontSizeMultiplier={1.2} style={input} />
+            <IconSelect icon={icon} open={drop === 'open'} anchor={anchor} onPress={() => { Keyboard.dismiss(); setDrop('open'); }} />
             <Segmented label="Goal or no goal" value={way} onChange={setWay} ink={c.ink} fill={c.onInk} track={c.surface} options={[{ id: 'none', label: 'No goal' }, { id: 'goal', label: 'Goal' }]} />
             {way === 'goal' && (
               <TextInput aria-label="Goal amount" autoFocus={!editing} value={typed.replace('.', DECIMAL)} onChangeText={type} placeholder={`How much? ${symbol}`} placeholderTextColor={c.muted} selectionColor={c.action} keyboardType={decimals ? 'decimal-pad' : 'number-pad'} returnKeyType="done" maxFontSizeMultiplier={1.2} style={input} />
             )}
             <Segmented label="Counted or not counted" value={apart ? 'apart' : 'counted'} onChange={(v) => setApart(v === 'apart')} ink={c.ink} fill={c.onInk} track={c.surface} options={[{ id: 'counted', label: 'Counted' }, { id: 'apart', label: 'Not counted' }]} />
-          </View>
-          <ScrollView role="radiogroup" aria-label="Icon" contentOffset={start} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} style={styles.fill} contentContainerStyle={styles.icons}>
-              {Object.entries(ICONS).map(([key, { icon: Icon, label }]) => {
-                const on = key === icon;
-                return (
-                  <View key={key} style={styles.cell}>
-                    <Tap role="radio" selected={on} label={label} to={0.9} hitSlop={0} onPress={() => { buzz('pick'); setIcon(key); }} style={[styles.icon, on && { backgroundColor: c.note }]}>
-                      <Icon size={23} color={on ? c.navy : c.muted} strokeWidth={2} />
-                    </Tap>
-                  </View>
-                );
-              })}
           </ScrollView>
           <Button
             label={editing ? 'Save' : 'Create'}
@@ -77,7 +70,4 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   body: { gap: 14, paddingTop: 4, paddingBottom: 12 },
   input: { height: 54, borderRadius: 27, paddingHorizontal: 22, fontSize: 17, fontFamily: FONT[600] },
-  icons: { flexDirection: 'row', flexWrap: 'wrap', paddingBottom: 12 },
-  cell: { width: '16.666%', height: ROW, alignItems: 'center', justifyContent: 'center' },
-  icon: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
 });

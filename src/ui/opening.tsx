@@ -10,7 +10,7 @@ import { Wallet } from './wallet';
 import { CREST, Wave } from './wave';
 
 /** Must match `imageWidth` in app.json. */
-const SIZE = 220;
+export const SIZE = 220;
 const FALL = Easing.in(Easing.quad);
 const RISE_AT = 1180;
 

@@ -1,11 +1,11 @@
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
-import { Pencil, Trash2 } from 'lucide-react-native';
+import { Pencil, Repeat as RepeatIcon, Trash2 } from 'lucide-react-native';
 import { useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { dayLabel } from '@/lib/dates';
 import { labelOf } from '@/lib/places';
-import { heldIn, notify, removePlace, useStore, type Place, type State } from '@/lib/store';
+import { heldIn, notify, removePlace, useStore, type Place, type Repeat, type State } from '@/lib/store';
 import { blockOf } from '@/lib/theme';
 import { Expand, useOrigin, type ViewRef } from '@/ui/expand';
 import { Button, buzz, GUTTER, IconButton, Meter, Tap, Txt } from '@/ui/kit';
@@ -43,7 +43,8 @@ export default function PlaceScreen() {
   const { fill, ink } = blockOf(place);
   const others = s.places.filter((p) => p.id !== place.id);
   const lines = linesOf(s, place);
-  const used = lines.length > 0 || place.start !== 0;
+  const repeats = s.repeats.filter((r) => r.place === place.id).sort((a, b) => (a.next < b.next ? -1 : 1));
+  const used = lines.length > 0 || place.start !== 0 || repeats.length > 0 || s.waiting.some((d) => d.place === place.id);
 
   return (
     <Expand
@@ -102,6 +103,9 @@ export default function PlaceScreen() {
               </View>
             )}
             <ScrollView showsVerticalScrollIndicator={false} style={styles.list} contentContainerStyle={styles.listBody}>
+              {repeats.length > 0 && <Txt size={13} weight={600} color={ink} style={styles.part}>Every month</Txt>}
+              {repeats.map((r) => <RepeatRow key={r.id} repeat={r} ink={ink} />)}
+              {repeats.length > 0 && lines.length > 0 && <Txt size={13} weight={600} color={ink} style={styles.part}>So far</Txt>}
               {lines.slice(0, most).map((l) => <Row key={l.id} line={l} ink={ink} />)}
               {lines.length > most && <Button label="Show more" fill={`${ink}1C`} ink={ink} onPress={() => setMost(most + 100)} />}
               {lines.length <= most && place.start !== 0 && (
@@ -147,6 +151,25 @@ function Row({ line, ink }: { line: Line; ink: string }) {
   return line.tx ? <Tap label={`${line.label}. Change`} to={0.985} hitSlop={0} onPress={() => router.push({ pathname: '/add', params: { id: line.id, from } })}>{body}</Tap> : body;
 }
 
+/** Shows the next day it comes up. Opens to be changed or stopped. */
+function RepeatRow({ repeat, ink }: { repeat: Repeat; ink: string }) {
+  const ref = useRef<ViewRef>(null);
+  const from = `repeat:${repeat.id}`;
+  useOrigin(from, ref);
+  return (
+    <Tap label={`${labelOf(repeat)}, every month. Change`} to={0.985} hitSlop={0} onPress={() => router.push({ pathname: '/add', params: { repeat: repeat.id, from } })}>
+      <View ref={ref} collapsable={false} style={styles.row}>
+        <RepeatIcon size={18} color={ink} strokeWidth={2} />
+        <View style={styles.fill}>
+          <Txt weight={600} color={ink} numberOfLines={1}>{labelOf(repeat)}</Txt>
+          <Txt size={13} color={ink}>{dayLabel(repeat.next)}</Txt>
+        </View>
+        <Money amount={repeat.kind === 'income' ? repeat.amount : -repeat.amount} options={{ sign: true }} weight={600} color={ink} />
+      </View>
+    </Tap>
+  );
+}
+
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   held: { paddingTop: 18, paddingBottom: 22, gap: 4 },
@@ -158,5 +181,6 @@ const styles = StyleSheet.create({
   chip: { minHeight: 46, borderRadius: 23, justifyContent: 'center', paddingHorizontal: 18 },
   list: { flex: 1, marginTop: 14, marginHorizontal: -GUTTER },
   listBody: { paddingHorizontal: GUTTER, paddingBottom: 12 },
+  part: { marginTop: 8, marginBottom: 2 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 54 },
 });
